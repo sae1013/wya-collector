@@ -31,7 +31,7 @@ npm run preview    # 번들 결과 미리보기
 
 - `src/` : React 기반 팝업 UI. 버튼 클릭 시 `chrome.tabs` API로 메시지를 보내고 결과를 화면에 뿌립니다.
 - `manifest.config.ts` : MV3 설정. `crxjs` 플러그인이 이 파일을 읽어 개발/빌드에 맞는 `manifest.json`을 생성합니다.
-- `src/content-script.ts` : 페이지 DOM에서 제목, 헤더, 선택 영역, 본문 일부를 수집해 팝업으로 응답합니다.
+- `src/content-script.ts` : 페이지 DOM에서 제목, 헤더, 선택 영역, 본문 일부를 수집하고 AliExpress의 `.pdp-body-top-left` 영역을 두 구역으로 나눠 처리합니다. `slider--wrap*` 하위 이미지는 URL 내 `220x220` 요청을 `960x960`으로 키운 뒤 전달하고, `description--wrap*` 하위 이미지는 원본 URL과 크기를 그대로 반환합니다.
 - `src/background.ts` : 추후 알림/알람 등 백그라운드 로직을 확장할 수 있도록 최소한의 서비스 워커를 추가했습니다.
 - `public/icons/` : 간단한 플레이스홀더 아이콘. 필요 시 실제 브랜드 자산으로 교체하세요.
 
