@@ -33,7 +33,7 @@ const parseDimension = (value?: string | null) => {
 };
 
 const upgradeSliderUrl = (url: string) =>
-	url.includes("220x220") ? url.replace(/220x220/g, "960x960") : url;
+	url.includes("220x220") ? url.replace(/220x220/g, "1000x1000") : url;
 
 const hasClassWithPrefix = (element: Element, prefix: string) =>
 	Array.from(element.classList).some((className) => className.startsWith(prefix));
@@ -43,26 +43,52 @@ const findSectionsByPrefix = (root: HTMLElement, prefix: string) =>
 		hasClassWithPrefix(node, prefix),
 	);
 
-const filterOutSections = (
-	sections: HTMLElement[],
-	excluded: HTMLElement[],
-) =>
-	sections.filter(
-		(section) =>
-			!excluded.some(
-				(target) => target === section || target.contains(section),
-			),
-	);
 
-const collectImagesFromSections = (
+const loadImageSize = (url: string, timeout = 4000) =>
+	new Promise<{ width: number; height: number } | null>((resolve) => {
+		const image = new Image();
+		image.referrerPolicy = "no-referrer";
+
+		let settled = false;
+		const finish = (result: { width: number; height: number } | null) => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timer);
+			resolve(result);
+		};
+
+		const timer = window.setTimeout(() => finish(null), timeout);
+
+		image.onload = () =>
+			finish({width: image.naturalWidth, height: image.naturalHeight});
+		image.onerror = () => finish(null);
+		image.src = url;
+	});
+
+const readFallbackSize = (img: HTMLImageElement) => ({
+	width:
+		(img.naturalWidth && img.naturalWidth > 0 ? img.naturalWidth : null) ??
+		parseDimension(img.getAttribute("width")) ??
+		parseDimension(img.getAttribute("data-width")),
+	height:
+		(img.naturalHeight && img.naturalHeight > 0 ? img.naturalHeight : null) ??
+		parseDimension(img.getAttribute("height")) ??
+		parseDimension(img.getAttribute("data-height")),
+});
+
+const collectImagesFromSections = async (
 	sections: HTMLElement[],
-	urlTransform?: (url: string) => string,
-): ImageSnapshot[] => {
+	options?: {
+		urlTransform?: (url: string) => string;
+		loadTransformedSize?: boolean;
+	},
+) => {
 	const images: ImageSnapshot[] = [];
 	const seen = new Set<string>();
-	console.log('sections', sections)
-	sections.forEach((section) => {
-		section.querySelectorAll<HTMLImageElement>("img").forEach((img) => {
+
+	for (const section of sections) {
+		const nodes = Array.from(section.querySelectorAll<HTMLImageElement>("img"));
+		for (const img of nodes) {
 			const candidates = [
 				img.currentSrc,
 				img.getAttribute("src"),
@@ -75,61 +101,63 @@ const collectImagesFromSections = (
 			for (const candidate of candidates) {
 				const normalized = normalizeUrl(candidate);
 				if (normalized) {
-					normalizedUrl = urlTransform ? urlTransform(normalized) : normalized;
+					normalizedUrl = options?.urlTransform
+						? options.urlTransform(normalized)
+						: normalized;
 					break;
 				}
 			}
+
 			if (!normalizedUrl || seen.has(normalizedUrl)) {
-				return;
+				continue;
 			}
 
-			console.log('img.naturalWidth', img.naturalWidth)
-			const width =
-				(img.naturalWidth && img.naturalWidth > 0 ? img.naturalWidth : null) ??
-				parseDimension(img.getAttribute("width")) ??
-				parseDimension(img.getAttribute("data-width"));
-			const height =
-				(img.naturalHeight && img.naturalHeight > 0
-					? img.naturalHeight
-					: null) ??
-				parseDimension(img.getAttribute("height")) ??
-				parseDimension(img.getAttribute("data-height"));
+			let width: number | null = null;
+			let height: number | null = null;
+
+			if (options?.loadTransformedSize) {
+				const remote = await loadImageSize(normalizedUrl);
+				if (remote) {
+					width = remote.width;
+					height = remote.height;
+				}
+			}
+
+			if (width == null || height == null) {
+				const fallback = readFallbackSize(img);
+				width = fallback.width;
+				height = fallback.height;
+			}
 
 			seen.add(normalizedUrl);
 			images.push({url: normalizedUrl, width, height});
-		});
-	});
+		}
+	}
 
 	return images;
 };
 
-const collectAliExpressImages = (): ImageBuckets => {
+const collectAliExpressImages = async (): Promise<ImageBuckets> => {
 	const container = document.querySelector<HTMLElement>(".pdp-body-top-left");
 	if (!container) {
 		return {sliderImages: [], descriptionImages: []};
 	}
 
-	// const reviewSections = findSectionsByPrefix(container, "review--wrap");
+	const sliderSections = findSectionsByPrefix(container, "slider--wrap")
+	const descriptionSections = findSectionsByPrefix(container, "description--wrap")
 
-	const sliderSections = findSectionsByPrefix(container, "slider--wrap");
-	const descriptionSections = findSectionsByPrefix(container, "description--wrap");
-	console.log('sliderSections', sliderSections)
-	// const sliderSections = filterOutSections(
-	// 	findSectionsByPrefix(container, "slider--wrap"),
-	// 	reviewSections,
-	// );
-	// const descriptionSections = filterOutSections(
-	// 	findSectionsByPrefix(container, "description--wrap"),
-	// 	reviewSections,
-	// );
+	const [sliderImages, descriptionImages] = await Promise.all([
+		collectImagesFromSections(sliderSections, {
+			urlTransform: upgradeSliderUrl,
+			loadTransformedSize: true,
+		}),
+		collectImagesFromSections(descriptionSections),
+	]);
 
-	return {
-		sliderImages: collectImagesFromSections(sliderSections, upgradeSliderUrl),
-		descriptionImages: collectImagesFromSections(descriptionSections),
-	};
+	return {sliderImages, descriptionImages};
 };
 
-const collectPageSnapshot = () => {
+const collectPageSnapshot = async () => {
 	const selection = sanitizeText(window.getSelection()?.toString());
 	const headings = Array.from(
 		document.querySelectorAll<HTMLElement>("h1, h2, [data-product-name]"),
@@ -139,11 +167,8 @@ const collectPageSnapshot = () => {
 		.slice(0, 5);
 
 	const description = sanitizeText(document.body?.innerText?.slice(0, 800));
+	const {sliderImages, descriptionImages} = await collectAliExpressImages();
 
-	const {sliderImages, descriptionImages} = collectAliExpressImages();
-
-	console.log('sliderImages', sliderImages)
-	console.log('descriptionImages', descriptionImages)
 	return {
 		url: window.location.href,
 		title: document.title,
@@ -157,6 +182,15 @@ const collectPageSnapshot = () => {
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 	if (message?.type === "COLLECT_PRODUCT_INFO") {
-		sendResponse({snapshot: collectPageSnapshot(), receivedAt: Date.now()});
+		collectPageSnapshot()
+			.then((snapshot) =>
+				sendResponse({snapshot, receivedAt: Date.now()}),
+			)
+			.catch((error) => {
+				console.error(error);
+				sendResponse({error: error?.message ?? "COLLECT_ERROR"});
+			});
+		return true;
 	}
+	return false;
 });
