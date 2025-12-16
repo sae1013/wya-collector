@@ -7,6 +7,7 @@ type Snapshot = {
   selection: string;
   headings: string[];
   description: string;
+  images: string[];
 };
 
 type CollectorResponse = {
@@ -57,7 +58,7 @@ const requestSnapshot = (tabId: number) =>
   });
 
 function App() {
-  const [controlsVisible, setControlsVisible] = useState(false);
+  // const [controlsVisible, setControlsVisible] = useState(false);
   const [status, setStatus] = useState<Status>("idle");
   const [message, setMessage] = useState("");
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -108,6 +109,7 @@ function App() {
         selection: response.snapshot.selection,
         description: response.snapshot.description,
         headings: response.snapshot.headings ?? [],
+        images: response.snapshot.images ?? [],
       });
       setStatus("success");
     } catch (error) {
@@ -122,7 +124,7 @@ function App() {
   };
 
   const handleLogoClick = () => {
-    setControlsVisible(true);
+    // setControlsVisible(true);
     if (status === "idle") {
       setStatus("idle");
     }
@@ -149,21 +151,17 @@ function App() {
         </div>
       </header>
 
-      {controlsVisible ? (
-        <section className="actions">
-          <button
-            type="button"
-            className="collect-button"
-            onClick={handleCollect}
-            disabled={status === "collecting"}
-          >
-            {status === "collecting" ? "수집 중..." : "상품 수집하기"}
-          </button>
-          <p className={`status status-${status}`}>{statusText}</p>
-        </section>
-      ) : (
-        <p className="hint">로고를 클릭하면 수집 버튼이 나타납니다.</p>
-      )}
+      <section className="actions">
+        <button
+          type="button"
+          className="collect-button"
+          onClick={handleCollect}
+          disabled={status === "collecting"}
+        >
+          {status === "collecting" ? "수집 중..." : "상품 수집하기"}
+        </button>
+        <p className={`status status-${status}`}>{statusText}</p>
+      </section>
 
       {snapshot && (
         <section className="snapshot-card">
